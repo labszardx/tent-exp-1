@@ -58,8 +58,8 @@ export const ExpenseCard = ({ transaction, members = [], currentUserId }) => {
         {!isSettlement && (
           <p className={`text-xs font-tabular mt-0.5 ${
             isPayer ? 'text-positive' : 'text-negative'}`}>
-            {isPayer ? `lent ${formatRupees(transaction.amount - myShare)}`
-                     : `owe ${formatRupees(myShare)}`}
+            {isPayer ? `you lent ${formatRupees(transaction.amount - myShare)}`
+                     : `you owe ${formatRupees(myShare)}`}
           </p>
         )}
       </div>
