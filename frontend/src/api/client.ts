@@ -1,6 +1,8 @@
 import axios, { AxiosError } from 'axios';
 
-const RAW_BASE = 'https://tent-backend-569154582043.asia-south1.run.app/api/v1';
+const RAW_BASE =
+  process.env.EXPO_PUBLIC_TENT_API_URL ??
+  'https://tent-backend-569154582043.asia-south1.run.app/api/v1';
 
 export const api = axios.create({
   baseURL: RAW_BASE,

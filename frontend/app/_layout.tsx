@@ -84,5 +84,5 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.bg },
-  overlayTop: { ...StyleSheet.absoluteFillObject, ...(Platform.OS === 'web' ? { pointerEvents: 'box-none' as any } : {}) },
+  overlayTop: { ...StyleSheet.absoluteFillObject },
 });

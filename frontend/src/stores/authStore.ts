@@ -1,18 +1,26 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { User } from '../api/types';
 
-// SecureStore on native, AsyncStorage on web (SecureStore not supported on web)
-const storage = Platform.OS === 'web'
-  ? createJSONStorage(() => AsyncStorage)
-  : createJSONStorage(() => ({
-      getItem: (k: string) => SecureStore.getItemAsync(k),
-      setItem: (k: string, v: string) => SecureStore.setItemAsync(k, v),
-      removeItem: (k: string) => SecureStore.deleteItemAsync(k),
-    }));
+// On native we prefer SecureStore; on web we must NOT import expo-secure-store
+// (its web shim uses `import.meta` which crashes Metro's CJS bundle).
+// Lazy native require avoids that entirely for web.
+const nativeStorage = () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const SecureStore = require('expo-secure-store');
+  return {
+    getItem: (k: string) => SecureStore.getItemAsync(k),
+    setItem: (k: string, v: string) => SecureStore.setItemAsync(k, v),
+    removeItem: (k: string) => SecureStore.deleteItemAsync(k),
+  };
+};
+
+const storage =
+  Platform.OS === 'web'
+    ? createJSONStorage(() => AsyncStorage)
+    : createJSONStorage(() => nativeStorage());
 
 interface AuthState {
   user: User | null;
@@ -42,5 +50,10 @@ export const useAuthStore = create<AuthState>()(
     }
   )
 );
+
+// Safety net — if hydration listener somehow doesn't fire, unblock the UI after 2s.
+setTimeout(() => {
+  if (!useAuthStore.getState().hydrated) useAuthStore.getState()._setHydrated();
+}, 2000);
 
 // TODO: once backend issues JWT, store token here and wire to axios Authorization header.
