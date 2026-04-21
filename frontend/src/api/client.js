@@ -1,41 +1,40 @@
 import axios from 'axios';
 
-const BASE = 'https://tent-backend-569154582043.asia-south1.run.app/api/v1';
+const BASE = process.env.REACT_APP_TENT_API_URL;
 
 const apiClient = axios.create({
   baseURL: BASE,
-  timeout: 10000,
+  timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
 });
 
-/* Request interceptor — attach userId from store if available */
-apiClient.interceptors.request.use((config) => {
-  // No bearer token per spec — userId passed as query param per endpoint
-  return config;
-});
+/* Request interceptor — no bearer token per spec; userId is passed as query param per endpoint */
+apiClient.interceptors.request.use((config) => config);
 
-/* Response interceptor — normalize errors */
+/* Response interceptor — retry 5xx (max 2) and normalize errors */
 apiClient.interceptors.response.use(
   (res) => res,
   async (error) => {
-    const originalRequest = error.config;
-    // Retry logic for 5xx (max 2 retries)
-    if (error.response?.status >= 500 && !originalRequest._retryCount) {
-      originalRequest._retryCount = 0;
+    const originalRequest = error.config ?? {};
+    const status = error.response?.status;
+    if (status >= 500) {
+      originalRequest._retryCount = originalRequest._retryCount ?? 0;
+      if (originalRequest._retryCount < 2) {
+        originalRequest._retryCount += 1;
+        await new Promise((r) => setTimeout(r, 200 * originalRequest._retryCount));
+        return apiClient(originalRequest);
+      }
     }
-    if (error.response?.status >= 500 && originalRequest._retryCount < 2) {
-      originalRequest._retryCount += 1;
-      const delay = originalRequest._retryCount * 200;
-      await new Promise(r => setTimeout(r, delay));
-      return apiClient(originalRequest);
-    }
-    // Normalize error shape
+    const data = error.response?.data;
     const message =
-      error.response?.data?.message ||
-      error.response?.data?.error ||
+      (typeof data === 'string' && data) ||
+      data?.message ||
+      data?.error ||
       error.message ||
       'Something went wrong. Try again.';
-    return Promise.reject(new Error(message));
+    const err = new Error(message);
+    err.status = status;
+    return Promise.reject(err);
   }
 );
 
