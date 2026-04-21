@@ -1,0 +1,53 @@
+{
+  "summary": "Frontend-only testing of Tent Expo web preview. The public URL is completely blocked: the JS bundle throws 'Cannot use \\'import.meta\\' outside a module' on load, so React never hydrates past the initial ActivityIndicator. Because of this, NONE of the requested flows (auth screens, login validation, 401 toast, navigation, authenticated tabs, bottom-sheet, logout, vocabulary) could be exercised end-to-end through the preview URL. Everything stays on the dark splash with the spinner.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app bundle (web)",
+        "issue": "BLOCKER: JS pageerror 'Cannot use \\'import.meta\\' outside a module' fires on first paint. The app remains stuck on the ActivityIndicator from app/index.tsx because the error prevents the zustand persist onRehydrateStorage callback from ever running, so `hydrated` stays false and no screen (login/tabs) is rendered. Verified over 4 separate playwright runs waiting up to 120s each.",
+        "testID": "n/a",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "App bootstrap -> /(auth)/login redirect",
+        "issue": "Never completes on web because of the import.meta runtime error. Downstream: login/register/forgot-password/otp screens, 401 toast, auth-injected tabs, settings logout — none could be verified.",
+        "affected_testIDs": ["login-email","login-password","login-submit","register-link","forgot-link","tab-home","tab-tents","tab-balances","tab-settings","new-tent-btn","new-tent-name","row-logout"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {
+        "component": "expo-router nested routes",
+        "issue": "Expo logs repeatedly warn: '[Layout children]: No route named \"tent/new\" exists in nested children'. Some code is pushing to /tent/new, but that route is not registered in /app/frontend/app/_layout.tsx (only tent/[id]/* is registered). Will 404 once user flows reach it."
+      },
+      {
+        "component": "shadow*/pointerEvents props",
+        "issue": "Deprecation warnings: 'shadow*' style props deprecated (use boxShadow) and 'props.pointerEvents' deprecated (use style.pointerEvents). Cosmetic but should be cleaned up; one pointerEvents use is in /app/frontend/app/_layout.tsx overlayTop."
+      }
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_1.json"],
+  "action_items": [
+    "URGENT: Fix the 'Cannot use import.meta outside a module' runtime error. Likely caused by a dependency emitting `import.meta.env` in a non-ESM chunk under Metro web. Suggested investigation order: (a) expo-secure-store web shim (we use SecureStore only on native via Platform.OS check, but its import may still be evaluated on web — wrap the import itself behind Platform via require() or a web-specific file), (b) @tanstack/react-query devtools/focusManager web build, (c) run `npx expo start --web --clear` and inspect the generated web bundle for `import.meta`, then identify the offending module with `grep -rn \"import.meta\" frontend/node_modules | grep -v '.d.ts'`. Until fixed, the entire web preview is unusable and no other test can proceed.",
+    "Remove or register the 'tent/new' route being pushed to (warning fires repeatedly in expo logs). Either add app/tent/new.tsx or update whichever screen pushes to '/tent/new' to use an existing route such as setting createOpen=true in tents.tsx.",
+    "Clean up deprecation warnings: migrate `shadow*` style props to `boxShadow` (or use Platform.select) and move `pointerEvents` from JSX prop to `style.pointerEvents` in /app/frontend/app/_layout.tsx.",
+    "Low priority: frontend/.env has EXPO_PUBLIC_BACKEND_URL pointing at the preview URL, but src/api/client.ts hardcodes the real tent backend URL. Consider reading from process.env.EXPO_PUBLIC_BACKEND_URL instead of hardcoding to respect env overrides."
+  ],
+  "critical_code_review_comments": [
+    "src/api/client.ts hardcodes RAW_BASE = 'https://tent-backend-569154582043.asia-south1.run.app/api/v1' — should be read from process.env.EXPO_PUBLIC_BACKEND_URL per project guidelines (no hardcoded URLs).",
+    "authStore.ts onRehydrateStorage only sets hydrated on success; if storage.getItem throws (e.g., AsyncStorage unavailable), `_setHydrated` will not be called and the app hangs forever on the splash. Add error-path handling: `onRehydrateStorage: () => (state, error) => { state?._setHydrated(); }` actually does set even when state exists; but if the outer promise rejects silently, nothing ever resolves. Consider a top-level useEffect fallback that forces `hydrated=true` after a 2s timeout."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (skipped by request)", "frontend": "0% — blocker prevented all flows"},
+  "seed_data_creation": "None. Backend is external and must not be modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Start by loading https://pitch-preview-8.preview.emergentagent.com/ in a 400x800 viewport and capturing pageerror events. If the 'Cannot use import.meta outside a module' is gone and login-email testID appears, proceed with the full suite from the review_request. Auth-bypass payload lives in /app/memory/test_credentials.md. Be patient with Metro cold-bundle on first hit (can be 60s+).",
+  "rca_of_issue": "Reproduction: navigate to https://pitch-preview-8.preview.emergentagent.com/ with any viewport. Expected: brief spinner, then /(auth)/login. Actual: indefinite spinner (>120s), pageerror 'Cannot use import.meta outside a module' fires once on first paint. Root cause: a web-loaded dependency emits ESM `import.meta.*` while being served as a plain script by Metro's web runtime, so the JS engine throws before the React tree can progress past the index screen (app/index.tsx), causing `useAuthStore.hydrated` to stay false forever. Mitigation: identify the offending module (most likely expo-secure-store, expo-modules-core, or a reanimated/web helper) and either (a) upgrade to a Metro-compatible version, (b) gate the import behind Platform.OS !== 'web', or (c) add a Metro resolver alias to a web-safe shim. Adding a safety timeout in authStore (`setTimeout(()=>_setHydrated(), 2000)`) would also unblock UI loading even if the error recurs."
+}
